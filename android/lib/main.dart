@@ -149,7 +149,10 @@ class _HomeShellState extends State<HomeShell>
     );
     _teleportCurved = CurvedAnimation(
       parent: _teleportController,
-      curve: Curves.easeInOut,
+      // v3 (Daniel, 2026-11-25): easeInOutCubic — a heavier,
+      // more weighted curve than easeInOut. The motion starts
+      // gently, gathers, and settles gently. Elite, not a snap.
+      curve: Curves.easeInOutCubic,
     );
     _teleportController.addListener(_onTeleportTick);
     // Menu actions (Go to Queue, Go to artist) ask AppState for a

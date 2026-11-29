@@ -1,30 +1,25 @@
-// Unbound Muzik — teleport transitions, v2 (Daniel, 2026-11-24).
+// Unbound Muzik — teleport transitions, v3 (Daniel, 2026-11-25).
 //
-// The first teleport was one effect: a 126-degree twist, every time.
-// Daniel's call: too simple. He wants the "wait...? what was that!?"
-// caught-off-guard feeling, on EVERY screen change, and he said to
-// play with it — so each switch is a different visual from the last,
-// and never two of the same in a row.
+// v2 (2026-11-24) was four effects, picked at random, never the same
+// twice in a row, on every screen change. Daniel's verdict after
+// testing it on the phone: the transitions are still not being taken
+// seriously — too fast, too cheap-feeling. His direction: slow them
+// down and give them more of an elite feeling. Remember what we're
+// doing — this is a premium player, not a toy.
 //
-// Four effects, one picker. The picker is shared by tab switches and
-// pushed routes (Settings), so a tab switch followed by opening
-// Settings is two different visuals too. The picker remembers the
-// last effect and never returns it twice in a row.
-//
-// Every effect is a full out-and-in over 400ms: the old screen
-// leaves in the first half, the tab swaps at the midpoint, the new
-// screen arrives from the other direction in the second half. At
-// t == 0 and t == 1 every effect is the identity, so a finished
-// transition leaves the screen exactly where it started.
-//
-// The four effects:
-// - twist: the original, strengthened — a half turn (180 degrees)
-//   with the screen shrinking to half size as it goes.
-// - portal: the screen zooms INTO itself, through the vortex, and
-//   the new one zooms back out the other side.
-// - flip: the screen flips over like a card, edge-on at the midpoint.
-// - swoop: the old screen sweeps off diagonally up-right, the new
-//   one sweeps in from down-left.
+// v3 keeps the four effects and the never-twice picker, and changes
+// HOW they move:
+// - Slower: 700ms instead of 400ms. A deliberate, cinematic glide,
+//   not a jump. The tab still swaps at the midpoint; the out-half
+//   and in-half each get 350ms to breathe.
+// - Heavier easing: easeInOutCubic instead of easeInOut (tabs) and
+//   instead of linear (pushed routes, which had no curve at all).
+//   The motion starts gently, gathers, and settles gently —
+//   weight, not a snap.
+// - More present: the twist no longer shrinks to half size and
+//   fades to 0.4 at the midpoint (at 700ms the screen vanished too
+//   long). It now holds at 0.65 size / 0.55 opacity, so the content
+//   is always there, just turning. Same for the swoop's fade floor.
 //
 // The Now Playing sheet is deliberately NOT twisted: it is the
 // persistent player, and music keeps playing while the content
@@ -60,8 +55,10 @@ class TeleportEffectPicker {
   }
 }
 
-/// The full twist, out and back in. 400ms — a jump, not a slow spin.
-const Duration teleportDuration = Duration(milliseconds: 400);
+/// The full teleport, out and back in. 700ms (v3) — a slow,
+/// deliberate, cinematic glide, not a jump. The tab swaps at the
+/// midpoint, so each half gets 350ms to breathe.
+const Duration teleportDuration = Duration(milliseconds: 700);
 
 /// The transform for an effect at a twist value [t] in 0..1.
 /// 0..0.5 is the old screen leaving, 0.5..1 is the new screen
@@ -75,21 +72,23 @@ const Duration teleportDuration = Duration(milliseconds: 400);
   final u = out ? t / 0.5 : (t - 0.5) / 0.5;
   switch (effect) {
     case TeleportEffect.twist:
-      // Half a turn out, half a turn back in from the other side,
-      // shrinking to half size at the midpoint.
+      // Half a turn out, half a turn back in from the other side.
+      // v3: the midpoint holds at 0.65 size / 0.55 opacity instead
+      // of 0.5 / 0.4 — at 700ms the old shrink made the screen
+      // vanish too long. The content stays present, just turning.
       if (out) {
         return (
           rotation: u * 0.5,
-          scale: 1 - u * 0.5,
-          opacity: 1 - u * 0.6,
+          scale: 1 - u * 0.35,
+          opacity: 1 - u * 0.45,
           offset: Offset.zero,
           flipY: 0,
         );
       }
       return (
         rotation: -(1 - u) * 0.5,
-        scale: 0.5 + u * 0.5,
-        opacity: 0.4 + u * 0.6,
+        scale: 0.65 + u * 0.35,
+        opacity: 0.55 + u * 0.45,
         offset: Offset.zero,
         flipY: 0,
       );
@@ -137,11 +136,13 @@ const Duration teleportDuration = Duration(milliseconds: 400);
     case TeleportEffect.swoop:
       // The old screen sweeps off diagonally up-right with a
       // quarter-turn lean; the new one sweeps in from down-left.
+      // v3: the fade floor is 0.4 instead of 0.3, so the screen
+      // stays more present through the sweep.
       if (out) {
         return (
           rotation: u * 0.15,
           scale: 1 - u * 0.2,
-          opacity: 1 - u * 0.7,
+          opacity: 1 - u * 0.6,
           offset: Offset(u * 0.6, -u * 0.6),
           flipY: 0,
         );
@@ -149,7 +150,7 @@ const Duration teleportDuration = Duration(milliseconds: 400);
       return (
         rotation: -(1 - u) * 0.15,
         scale: 0.8 + u * 0.2,
-        opacity: 0.3 + u * 0.7,
+        opacity: 0.4 + u * 0.6,
         offset: Offset(-(1 - u) * 0.6, (1 - u) * 0.6),
         flipY: 0,
       );
@@ -218,8 +219,14 @@ class TeleportPageRoute<T> extends PageRouteBuilder<T> {
           transitionsBuilder:
               (context, animation, secondaryAnimation, child) {
             // Map the route animation (0..1 on push) onto the
-            // in-half of the effect (0.5..1).
-            final t = 0.5 + animation.value * 0.5;
+            // in-half of the effect (0.5..1). v3: the route eases
+            // with easeInOutCubic, the same weighted curve as tab
+            // switches — pushed routes used to run linear, which
+            // read as mechanical next to the eased tabs.
+            final eased = Curves.easeInOutCubic.transform(
+              animation.value,
+            );
+            final t = 0.5 + eased * 0.5;
             return TeleportEffectView(effect: effect, t: t, child: child);
           },
         );

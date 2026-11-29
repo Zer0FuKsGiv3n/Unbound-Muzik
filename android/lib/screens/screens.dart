@@ -175,7 +175,7 @@ TrackRow _row(
         showAddToPlaylistDialog(context, state, track),
     onDownload: () => state.downloadTrack(track),
     onShare: () => state.shareTrack(track),
-    onRecommendSimilar: () => state.startRadio(track.artist),
+    onGoToSongRadio: () => state.startSongRadio(track),
     onHideFromStation: onHideFromStation,
   );
 }
@@ -714,11 +714,11 @@ class _QueueScreenState extends State<QueueScreen> {
             ],
           ),
         ),
-        if (playback.radioSeed != null)
+        if (playback.radioSeedLabel != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
-              'Radio station: ${playback.radioSeed} — new songs are added as you get near the end.',
+              '${playback.radioSeedLabel} — new songs are added as you get near the end.',
               style: const TextStyle(color: UnboundColors.textDim),
             ),
           ),
@@ -752,8 +752,8 @@ class _QueueScreenState extends State<QueueScreen> {
                 ),
                 onDownload: () => state.downloadTrack(entry.value),
                 onShare: () => state.shareTrack(entry.value),
-                onRecommendSimilar: () =>
-                    state.startRadio(entry.value.artist),
+                onGoToSongRadio: () =>
+                    state.startSongRadio(entry.value),
                 trailing: IconButton(
                   onPressed: () async {
                     await state.downloadTrack(entry.value);
@@ -882,10 +882,10 @@ class _RadioScreenState extends State<RadioScreen> {
               // menu has "Hide from this station" — the only
               // steering Spotify's radio gives — and a hidden song
               // never comes back into this station.
-              if (playback.radioSeed != null) ...[
+              if (playback.radioSeedTrack != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Now playing station: ${playback.radioSeed}',
+                  playback.radioSeedLabel ?? '',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -893,7 +893,7 @@ class _RadioScreenState extends State<RadioScreen> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'A mix of the artist, similar artists of the same caliber, and new up-and-coming similar artists — in roughly equal parts.',
+                  'A mix of the seed artist, similar artists of the same caliber, and new up-and-coming similar artists — in roughly equal parts.',
                   style: TextStyle(color: UnboundColors.textDim),
                 ),
                 const SizedBox(height: 12),
@@ -901,7 +901,7 @@ class _RadioScreenState extends State<RadioScreen> {
                   children: [
                     OutlinedButton.icon(
                       onPressed: () => state.saveQueueAsPlaylist(
-                        '${playback.radioSeed} Radio',
+                        playback.radioSeedSaveName ?? 'Station',
                       ),
                       icon: const Icon(Icons.playlist_add, size: 18),
                       label: const Text('Save station'),
@@ -910,7 +910,7 @@ class _RadioScreenState extends State<RadioScreen> {
                     OutlinedButton.icon(
                       onPressed: state.radioLoading
                           ? null
-                          : () => state.startRadio(playback.radioSeed!),
+                          : state.refreshStation,
                       icon: const Icon(Icons.refresh, size: 18),
                       label: Text(
                         state.radioLoading ? 'Refreshing…' : 'Refresh',

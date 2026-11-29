@@ -46,7 +46,8 @@ class PlaybackUiState {
     required this.isPlaying,
     required this.queueEnded,
     required this.repeatOn,
-    required this.radioSeed,
+    required this.radioSeedTrack,
+    required this.radioSeedIsSong,
     required this.errorMessage,
     required this.radioAutoPlay,
   });
@@ -57,7 +58,40 @@ class PlaybackUiState {
   final bool isPlaying;
   final bool queueEnded;
   final bool repeatOn;
-  final String? radioSeed;
+
+  /// The song the current radio station is about (null when no
+  /// radio is active). A song radio (3-dot menu, "Go to song
+  /// radio") seeds from the song the listener picked; an artist
+  /// radio (Radio tab) seeds from that artist's top track. The
+  /// seed's artist is what the thirds are shaped around.
+  final Track? radioSeedTrack;
+
+  /// True when the station was started from a song ("Go to song
+  /// radio"), false when it was started from an artist (Radio tab).
+  /// Decides the header wording and what Refresh re-runs.
+  final bool radioSeedIsSong;
+
+  /// The station header: "Song radio: TITLE — ARTIST" for a song
+  /// radio, "Artist radio: ARTIST" for an artist radio. Null when
+  /// no radio is active.
+  String? get radioSeedLabel {
+    final seed = radioSeedTrack;
+    if (seed == null) return null;
+    if (radioSeedIsSong) {
+      return 'Song radio: ${seed.title} — ${seed.artist}';
+    }
+    return 'Artist radio: ${seed.artist}';
+  }
+
+  /// The name "Save station" gives the playlist: "TITLE Radio"
+  /// for a song radio, "ARTIST Radio" for an artist radio.
+  String? get radioSeedSaveName {
+    final seed = radioSeedTrack;
+    if (seed == null) return null;
+    if (radioSeedIsSong) return '${seed.title} Radio';
+    return '${seed.artist} Radio';
+  }
+
   final String? errorMessage;
   final bool radioAutoPlay;
 
@@ -160,7 +194,13 @@ class UnboundAudioHandler extends BaseAudioHandler {
   bool _queueEnded = false;
   bool _repeatOn = true;
   bool _radioAutoPlay = false;
-  String? _radioSeed;
+  // The song the current radio station is about (null when no
+  // radio is active), and whether it was started from a song
+  // ("Go to song radio") or an artist (Radio tab). The seed's
+  // artist is what the thirds are shaped around; the seed song is
+  // what the refill falls back to and what Refresh re-runs.
+  Track? _radioSeedTrack;
+  bool _radioSeedIsSong = false;
   // Tracks hidden from the current radio station (menu: "Hide from
   // this station"). A hidden track is skipped, removed from the
   // queue, and never refilled into this station — the only steering
@@ -221,7 +261,8 @@ class UnboundAudioHandler extends BaseAudioHandler {
         isPlaying: _isPlaying,
         queueEnded: _queueEnded,
         repeatOn: _repeatOn,
-        radioSeed: _radioSeed,
+        radioSeedTrack: _radioSeedTrack,
+        radioSeedIsSong: _radioSeedIsSong,
         errorMessage: _errorMessage,
         radioAutoPlay: _radioAutoPlay,
       );
@@ -365,7 +406,7 @@ class UnboundAudioHandler extends BaseAudioHandler {
     if (index < 0 || index >= targetList.length) return;
     if (list != null && !identical(list, _queue)) {
       _queue = List.of(list);
-      if (!keepRadioSeed) _radioSeed = null;
+      if (!keepRadioSeed) _clearRadioSeed();
     }
     _currentIndex = index;
     _queueEnded = false;
@@ -632,7 +673,7 @@ class UnboundAudioHandler extends BaseAudioHandler {
   Future<void> playNext(Track track) async {
     if (_queue.isEmpty || _currentIndex < 0) {
       _queue = [track];
-      _radioSeed = null;
+      _clearRadioSeed();
       await playAt(0);
       return;
     }
@@ -647,7 +688,7 @@ class UnboundAudioHandler extends BaseAudioHandler {
   Future<void> addToQueue(Track track) async {
     if (_queue.isEmpty || _currentIndex < 0) {
       _queue = [track];
-      _radioSeed = null;
+      _clearRadioSeed();
       await playAt(0);
       return;
     }
@@ -661,7 +702,7 @@ class UnboundAudioHandler extends BaseAudioHandler {
   /// and never refilled into this station. Only meaningful while a
   /// radio is active; otherwise a no-op.
   Future<void> hideFromStation(Track track) async {
-    if (_radioSeed == null) return;
+    if (_radioSeedTrack == null) return;
     _radioHiddenIds.add(track.id);
     final index = _queue.indexWhere((t) => t.id == track.id);
     if (index < 0) {
@@ -793,25 +834,33 @@ class UnboundAudioHandler extends BaseAudioHandler {
 
   // --- Radio refill (mirror the web app's guarded refill) ---
 
+  /// Refill candidates for [track]: songs related to it, falling
+  /// back to an artist search when related videos come back empty.
+  Future<List<Track>> _refillFor(Track track) {
+    return _yt.fetchRelatedTracks(track).then(
+          (related) => related.isNotEmpty
+              ? related
+              : _yt.fetchArtistRadioTracks(track.artist),
+        );
+  }
+
   void _maybeRefill() {
-    final seed = _radioSeed;
-    if (seed == null) return;
+    final seedTrack = _radioSeedTrack;
+    if (seedTrack == null) return;
+    final seedArtist = seedTrack.artist;
     if (_queue.isEmpty || _currentIndex < 0) return;
     if (_queue.length - 1 - _currentIndex > 5) return;
     if (_awaitingRefill) return;
     _awaitingRefill = true;
     final oldLength = _queue.length;
     final current = _currentTrack;
-    Future<List<Track>> refill;
-    if (current != null) {
-      refill = _yt.fetchRelatedTracks(current).then(
-            (related) => related.isNotEmpty
-                ? related
-                : _yt.fetchArtistRadioTracks(seed),
-          );
-    } else {
-      refill = _yt.fetchArtistRadioTracks(seed);
-    }
+    // Refill sources, in order: songs related to the one playing
+    // now, then songs related to the seed song (the radio stays
+    // about the song it started from), then an artist search.
+    // A song radio and an artist radio refill the same way — the
+    // difference is the seed song, which for an artist radio is
+    // that artist's top track.
+    final refill = _refillFor(current ?? seedTrack);
     refill.then((fresh) {
       final known = _queue.map((t) => t.id).toSet();
       final extra = fresh.where((t) => !known.contains(t.id)).toList();
@@ -820,7 +869,7 @@ class UnboundAudioHandler extends BaseAudioHandler {
         // Shape the refill into the Spotify-like ratio (seed artist /
         // same caliber / emerging thirds, remix filter, personal
         // sprinkle), ranked within each bucket by local affinity.
-        final ranked = _shapeRadio(extra, seed);
+        final ranked = _shapeRadio(extra, seedArtist);
         final grown = [..._queue, ...ranked];
         _queue = grown;
         _emit();
@@ -999,57 +1048,99 @@ class UnboundAudioHandler extends BaseAudioHandler {
     }
   }
 
+  /// Artist radio (Radio tab): a station about [artist]. The
+  /// artist is resolved to its top track, and that track seeds
+  /// the station — the same core as song radio, with isSong false.
   Future<void> startRadio(String artist) async {
     final seed = artist.trim();
     if (seed.isEmpty) return;
     _errorMessage = null;
     _emit();
-    // Source order: the Mix first (YouTube Music's own radio pool,
-    // music-only), shaped into the Spotify-like ratio. The Mix alone
-    // is seed-heavy (22 of 25 the seed artist in the checked Mix), and
-    // arrangement alone cannot ratio a pool that lopsided — so the pool
-    // is enriched with the seed track's related videos (a diverse
-    // graph) before shaping. Both fetches run in parallel; either one
-    // failing leaves the other. The search-based pool is the fallback
-    // when both are empty — the radio never dies because one source
-    // failed.
-    List<Track> tracks = [];
     try {
       final seedResults = await _yt.searchTracks(seed);
-      if (seedResults.isNotEmpty) {
-        final seedTrack = seedResults.first;
-        final results = await Future.wait([
-          _yt.fetchMixTracks(seedTrack.id),
-          _yt.fetchRelatedTracks(seedTrack),
-        ]);
-        final pool = <Track>[...results[0], ...results[1]];
-        if (pool.isNotEmpty) {
-          tracks = _shapeRadio(pool, seed);
-        }
+      if (seedResults.isEmpty) {
+        _errorMessage =
+            'Couldn\'t start a radio station for "$seed" — nothing was found. Try again in a moment.';
+        _emit();
+        return;
+      }
+      await _startRadioFromTrack(seedResults.first, isSong: false);
+    } catch (_) {
+      _errorMessage =
+          'Couldn\'t start a radio station for "$seed" — nothing was found. Try again in a moment.';
+      _emit();
+    }
+  }
+
+  /// Song radio (3-dot menu, "Go to song radio"): a station about
+  /// one specific song. The seed is the song itself — its Mix and
+  /// its related videos — not the artist's top track. That is the
+  /// difference from artist radio: the pool is built from songs
+  /// that sound like THIS song (same vibe, tempo, era), so the
+  /// station follows the song, not just the artist.
+  Future<void> startSongRadio(Track track) async {
+    _errorMessage = null;
+    _emit();
+    await _startRadioFromTrack(track, isSong: true);
+  }
+
+  /// The shared radio core: build a station from [seedTrack]'s Mix
+  /// and related videos, shaped into the Spotify-like ratio. The
+  /// Mix alone is seed-heavy (22 of 25 the seed artist in the
+  /// checked Mix), and arrangement alone cannot ratio a pool that
+  /// lopsided — so the pool is enriched with the seed track's
+  /// related videos (a diverse graph) before shaping. Both fetches
+  /// run in parallel; either one failing leaves the other. The
+  /// search-based pool is the fallback when both are empty — the
+  /// radio never dies because one source failed.
+  Future<void> _startRadioFromTrack(
+    Track seedTrack, {
+    required bool isSong,
+  }) async {
+    final seedArtist = seedTrack.artist;
+    final label = isSong
+        ? 'song radio for "${seedTrack.title}"'
+        : 'radio station for "$seedArtist"';
+    List<Track> tracks = [];
+    try {
+      final results = await Future.wait([
+        _yt.fetchMixTracks(seedTrack.id),
+        _yt.fetchRelatedTracks(seedTrack),
+      ]);
+      final pool = <Track>[...results[0], ...results[1]];
+      if (pool.isNotEmpty) {
+        tracks = _shapeRadio(pool, seedArtist);
       }
     } catch (_) {
       // Fall through to the search pool below.
     }
     if (tracks.isEmpty) {
-      final searched = await _yt.fetchArtistRadioTracks(seed);
-      tracks = _shapeRadio(searched, seed);
+      final searched = await _yt.fetchArtistRadioTracks(seedArtist);
+      tracks = _shapeRadio(searched, seedArtist);
     }
     if (tracks.isEmpty) {
       _errorMessage =
-          'Couldn\'t start a radio station for "$seed" — nothing was found. Try again in a moment.';
+          'Couldn\'t start a $label — nothing was found. Try again in a moment.';
       _emit();
       return;
     }
     _storage.registerTracks(tracks);
-    _radioSeed = seed;
+    _radioSeedTrack = seedTrack;
+    _radioSeedIsSong = isSong;
     // A new station starts with a clean slate: nothing is hidden
     // until the listener hides it.
     _radioHiddenIds.clear();
     await playAt(0, list: tracks, keepRadioSeed: true);
   }
 
+  /// Clear the radio seed (both the song and the kind flag).
+  void _clearRadioSeed() {
+    _radioSeedTrack = null;
+    _radioSeedIsSong = false;
+  }
+
   void clearRadioSeed() {
-    _radioSeed = null;
+    _clearRadioSeed();
     _emit();
   }
 

@@ -300,6 +300,32 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Menu: "Go to song radio" — a station about one specific song.
+  /// The seed is the song itself, not the artist's top track.
+  Future<void> startSongRadio(Track track) async {
+    _radioLoading = true;
+    notifyListeners();
+    try {
+      await handler.startSongRadio(track);
+    } finally {
+      _radioLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Radio tab: "Refresh" — rebuild the current station from its
+  /// own seed. A song radio re-runs from the seed song; an artist
+  /// radio re-runs from the seed artist.
+  Future<void> refreshStation() async {
+    final seed = playback.radioSeedTrack;
+    if (seed == null) return;
+    if (playback.radioSeedIsSong) {
+      await startSongRadio(seed);
+    } else {
+      await startRadio(seed.artist);
+    }
+  }
+
   // --- 3-dot menu actions ---
 
   /// Menu: "Play next" — the song plays right after the current one.

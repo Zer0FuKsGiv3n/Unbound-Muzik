@@ -230,7 +230,7 @@ class TrackRow extends StatelessWidget {
     required this.onAddToPlaylist,
     required this.onDownload,
     required this.onShare,
-    required this.onRecommendSimilar,
+    required this.onGoToSongRadio,
     this.onHideFromStation,
     this.trailing,
   });
@@ -265,14 +265,15 @@ class TrackRow extends StatelessWidget {
   /// sheet. Only shown for YouTube tracks.
   final VoidCallback onShare;
 
-  /// Starts an artist radio for this track's artist — the
-  /// "Recommend similar artists" option in the 3-dot menu
-  /// (Daniel, 2026-11-24, from Musify's Time Machine screen).
-  /// It plays the shaped radio mix: the artist, similar artists
-  /// of the same caliber, and new up-and-coming similar artists.
-  /// It sits near the bottom of the menu, where Spotify puts its
-  /// radio entry.
-  final VoidCallback onRecommendSimilar;
+  /// Starts a song radio for this track — the "Go to song radio"
+  /// option in the 3-dot menu (Daniel, 2026-11-25). The seed is
+  /// this song itself, not the artist: the station is built from
+  /// the song's Mix and its related videos, so it follows the
+  /// song's sound (same vibe, tempo, era). It plays the shaped
+  /// radio mix: the seed artist, similar artists of the same
+  /// caliber, and new up-and-coming similar artists. It sits near
+  /// the bottom of the menu, where Spotify puts its radio entry.
+  final VoidCallback onGoToSongRadio;
 
   /// Menu: "Hide from this station" — only for rows in a radio
   /// station list. Null everywhere else, and the item is hidden.
@@ -407,8 +408,8 @@ class TrackRow extends StatelessWidget {
                   onDownload();
                 case 'share':
                   onShare();
-                case 'similar':
-                  onRecommendSimilar();
+                case 'songRadio':
+                  onGoToSongRadio();
                 case 'hide':
                   onHideFromStation?.call();
               }
@@ -427,9 +428,9 @@ class TrackRow extends StatelessWidget {
               if (track.source == TrackSource.youtube)
                 _menuItem('share', Icons.share, 'Share'),
               _menuItem(
-                'similar',
+                'songRadio',
                 Icons.radio,
-                'Recommend similar artists',
+                'Go to song radio',
               ),
               if (onHideFromStation != null)
                 _menuItem(

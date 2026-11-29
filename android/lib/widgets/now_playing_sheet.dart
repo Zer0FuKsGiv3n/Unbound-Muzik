@@ -296,8 +296,8 @@ class NowPlayingSheet extends StatelessWidget {
                     ),
                     onDownload: () => state.downloadTrack(queueTrack),
                     onShare: () => state.shareTrack(queueTrack),
-                    onRecommendSimilar: () =>
-                        state.startRadio(queueTrack.artist),
+                    onGoToSongRadio: () =>
+                        state.startSongRadio(queueTrack),
                   );
                 },
                 childCount: playback.queue.length,
