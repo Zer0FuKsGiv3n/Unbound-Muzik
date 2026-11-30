@@ -488,11 +488,26 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen> {
   List<({Track track, String path})>? _downloads;
   bool _loadingDownloads = false;
+  final _importController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _refreshDownloads();
+  }
+
+  @override
+  void dispose() {
+    _importController.dispose();
+    super.dispose();
+  }
+
+  /// Paste-link import (v7, Daniel 2026-11-30): clear the field
+  /// only when the import landed, so a failed link stays put to
+  /// fix and retry.
+  Future<void> _import() async {
+    final ok = await widget.state.importPlaylist(_importController.text);
+    if (ok && mounted) _importController.clear();
   }
 
   Future<void> _refreshDownloads() async {
@@ -538,6 +553,50 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ),
         _sectionTitle('Playlists'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Paste a YouTube playlist link to import it — public or unlisted. Private playlists and Liked Songs need a sign-in, which Unbound doesn\'t do.',
+                style: TextStyle(color: UnboundColors.textDim),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _importController,
+                      decoration: const InputDecoration(
+                        hintText: 'YouTube playlist link…',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(12)),
+                        ),
+                        filled: true,
+                        fillColor: UnboundColors.ink,
+                      ),
+                      textInputAction: TextInputAction.go,
+                      onSubmitted: (_) => _import(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: state.importLoading ? null : _import,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: UnboundColors.aqua,
+                      minimumSize: const Size(64, 48),
+                    ),
+                    child: Text(
+                      state.importLoading ? 'Importing…' : 'Import',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
         if (state.playlists.isEmpty)
           const _Hint(
             'No playlists yet — save the current queue as a playlist from the Queue tab.',

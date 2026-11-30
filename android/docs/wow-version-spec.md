@@ -4,6 +4,52 @@ Filed 2026-11-14 midday, from Daniel's own tweak list + the held interruption-fi
 build + the artist-radio deep dive. Nothing here is built yet. This is the plan
 the next APK gets built from, once Daniel says go.
 
+## Shipped since Nov 25 — v5, v6, v7 (added 2026-11-30)
+
+- **v2–v4 (Nov 24–25, for the record):** v2 — four rotating teleport effects
+  (twist/portal/flip/swoop, never the same twice, 400ms) and the 3-dot menu v2
+  in fixed order; v3 — transitions slowed to 700ms with `Curves.easeInOutCubic`
+  for tabs and pushed routes; v4 — "Recommend similar artists" renamed
+  "Go to song radio" and actually starts a song radio (seed is the track
+  itself; Mix + related pool, shaped into seed/same-caliber/emerging thirds).
+- **v5 — radio preview before play (built + sent 2026-11-30 ~08:01).**
+  Daniel's ask: "Go to song radio" auto-started playback; he wanted to see
+  what songs were pulled and decide first. Spotify's way, per his call.
+  `_startRadioFromTrack` now STAGES the station instead of playing it —
+  staging never touches the queue or the player. The Radio tab shows a
+  preview note ("Preview — nothing is playing yet…") and an aqua
+  "Play station" button; tapping a staged row plays from that song;
+  Refresh re-stages; saving a previewed station saves the staged list.
+  Both song and artist radio stage (shared core). Commit `f3950c9`.
+- **v6 — song radio gets its own page + overflow fix (built 2026-11-30
+  ~08:23, sent ~10:42).** Daniel's ask: "Go to song radio" shouldn't have
+  to co-exist with artist radio on one tab. New `SongRadioScreen`
+  (AppBar title 'Song radio', fallback "No song radio open right now.
+  Tap "Go to song radio" on any song to start one."); the station UI is a
+  shared `_StationSection` used by the Radio tab (song:false) and the song
+  page (song:true); the Radio tab is back to 'Artist radio'. Tapping
+  "Go to song radio" stages, then pushes the song page via
+  `TeleportPageRoute`. Overflow fix: the mini-player slot was 84px but its
+  content needs 87px — the red "BOTTOM OVERFLOWED BY 3.0 PIXELS" banner
+  Daniel saw on v5. Slot is now 88px, tab-body padding 112px. Commit
+  `699bc7ea`.
+- **v7 — paste-link YouTube playlist import (built 2026-11-30 ~16:31,
+  156,890,215 bytes, sha1 `06bc2f59…`).** Daniel's ask (first raised
+  2026-11-30 ~08:19): fetch at least HIS YouTube playlists. Decision
+  (checklist, 2026-11-30 ~16:18): build paste-link import first, NOT
+  sign-in — sign-in would break the standing no-account rule. Library
+  now has a paste-a-link box + Import button: `fetchUserPlaylist(link)`
+  reads the title and up to 100 tracks through the library's
+  `playlists.get` / `playlists.getVideos` (a full pasted link works —
+  playlist page, watch link with `list=`, youtu.be, embed); the tracks
+  are registered in the track cache first, then saved as a local
+  Playlist that plays like any other. Public or unlisted only — private
+  playlists and Liked Songs still need a sign-in, which Unbound doesn't
+  do. **UNVERIFIED on a real phone** — same playlist-fetch caveat as the
+  Mix (the sandbox returns empty for every playlist fetch); Daniel
+  pasting one real link is the verdict. Not yet sent — APK send needs
+  his separate say-so.
+
 ## What is already done and held (not sent)
 
 - **Interruption-fix build, held.** Built 2026-11-13 19:46 MST,
@@ -177,13 +223,26 @@ latest APK on disk is still the Nov 18 radio+gapless build
 (sha1 `6653d30bc5bc191a8c735b25a38c692c9ea298d9`). If he wants different
 colors, it is two constants in one file.
 
+**Correction 2026-11-30:** the sandbox build block above is resolved —
+the local Maven mirror + no-proxy host list + `google()` removed from the
+repo lists made Gradle work here, and builds v5, v6 and v7 all succeeded
+on this machine. Latest APK on disk is now v7 (2026-11-30, paste-link
+playlist import). The v5+v6 code is on GitHub (commits `f3950c9`,
+`699bc7ea`); v7 code is pushed with this spec update.
+
 ## Open decisions — Daniel's call, still pending as of 2026-11-14 midday
 
-1. Build the wow version now on shaped related videos (Phase 1), or wait for
-   a live Mix check first? (Asked 2026-11-14 morning; no reply yet.)
-2. Is the tweak list done, or is he still adding to it?
-3. Settings as a gear icon, with the Radio tab's "Keep playing after the
-   queue ends" checkbox moving there too — does that sound right?
+1. ~~Build the wow version now on shaped related videos (Phase 1), or wait for
+   a live Mix check first?~~ **RESOLVED 2026-11-25:** built on both — song
+   radio (v4) fetches the Mix first and falls back to shaped related videos.
+   The live Mix check itself is still pending Daniel's on-phone test: if a
+   station sounds artist-flavored instead of song-like, the Mix fetch failed.
+2. Is the tweak list done, or is he still adding to it? (Still open —
+   the v5/v6/v7 asks above all came after this list.)
+3. ~~Settings as a gear icon, with the Radio tab's "Keep playing after the
+   queue ends" checkbox moving there too — does that sound right?~~
+   **RESOLVED 2026-11-21:** implemented — gear icon top-right of Home,
+   both toggles moved into Settings.
 
 ## Rules this build must not break
 

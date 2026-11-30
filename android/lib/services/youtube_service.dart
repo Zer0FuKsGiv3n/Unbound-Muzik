@@ -223,6 +223,39 @@ class YoutubeService {
     }
   }
 
+  /// A YouTube playlist pasted as a link (v7, Daniel 2026-11-30):
+  /// public or unlisted only — private playlists and Liked Songs
+  /// need a signed-in account, which Unbound does not do. The link
+  /// can be a playlist page, a watch link with list=, a youtu.be
+  /// link, or an embed link — the library pulls the id out of any
+  /// of them. Returns the playlist title and its tracks (capped at
+  /// 100 so a huge playlist doesn't hang the import), or null when
+  /// the link can't be read. Same `playlists.getVideos` path as the
+  /// Mix fetch — UNVERIFIED on a real network, same as the Mix, so
+  /// an empty result here proves nothing either; the phone test is
+  /// the verdict.
+  Future<({String title, List<Track> tracks})?> fetchUserPlaylist(
+    String link,
+  ) async {
+    final input = link.trim();
+    if (input.isEmpty) return null;
+    try {
+      final playlist = await _yt.playlists
+          .get(input)
+          .timeout(const Duration(seconds: 20));
+      final videos = await _yt.playlists
+          .getVideos(input)
+          .take(100)
+          .timeout(const Duration(seconds: 30))
+          .toList();
+      final tracks = videos.map(_toTrack).toList();
+      if (tracks.isEmpty) return null;
+      return (title: playlist.title, tracks: tracks);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The direct audio-file address for a video: highest-bitrate
   /// audio-only stream from the manifest — plus the headers the client
   /// that minted the URL expects (see [_songClients]). Throws on failure.

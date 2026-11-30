@@ -224,6 +224,54 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- YouTube playlist import (paste a link) ---
+
+  bool _importLoading = false;
+  bool get importLoading => _importLoading;
+
+  /// Library: "Import" — fetch a YouTube playlist from a pasted
+  /// link and save it as a local playlist (v7, Daniel 2026-11-30).
+  /// Public or unlisted only; private playlists and Liked Songs
+  /// need a sign-in, which Unbound doesn't do. The imported tracks
+  /// are registered in the track cache first, or the playlist
+  /// would have nothing to play. True when the import landed.
+  Future<bool> importPlaylist(String link) async {
+    final input = link.trim();
+    if (input.isEmpty) {
+      _notice = 'Paste a YouTube playlist link first.';
+      notifyListeners();
+      return false;
+    }
+    _importLoading = true;
+    notifyListeners();
+    try {
+      final result = await youtube.fetchUserPlaylist(input);
+      if (result == null) {
+        _notice =
+            'Couldn\'t read that link — check it\'s a public or unlisted YouTube playlist link.';
+        return false;
+      }
+      storage.registerTracks(result.tracks);
+      final title = result.title.trim().isEmpty
+          ? 'Imported playlist'
+          : result.title.trim();
+      final playlist = Playlist(
+        id: '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-'
+            '${DateTime.now().microsecondsSinceEpoch % 100000}',
+        title: title,
+        trackIds: result.tracks.map((t) => t.id).toList(),
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      _playlists = [playlist, ..._playlists];
+      storage.savePlaylists(_playlists);
+      _notice = 'Imported "$title" with ${result.tracks.length} songs.';
+      return true;
+    } finally {
+      _importLoading = false;
+      notifyListeners();
+    }
+  }
+
   // --- Search ---
 
   Future<void> handleSearch(String query) async {
