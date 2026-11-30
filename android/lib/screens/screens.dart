@@ -157,6 +157,10 @@ TrackRow _row(
   Track track,
   List<Track> list, {
   VoidCallback? onHideFromStation,
+  // A staged (previewed) station row plays from the staged list
+  // instead of the live queue: the tap is the commit that makes
+  // the station live. Null means the default — play from [list].
+  VoidCallback? onTap,
 }) {
   final playback = state.playback;
   final index = list.indexOf(track);
@@ -165,7 +169,7 @@ TrackRow _row(
     isCurrent: playback.currentTrack?.id == track.id && list == playback.queue,
     isPlaying: playback.isPlaying,
     isLiked: state.isLiked(track),
-    onTap: () => state.handler.playAt(index, list: list),
+    onTap: onTap ?? () => state.handler.playAt(index, list: list),
     onLike: () => state.toggleLike(track),
     onPlayNext: () => state.playNext(track),
     onAddToQueue: () => state.addToQueue(track),
@@ -714,7 +718,11 @@ class _QueueScreenState extends State<QueueScreen> {
             ],
           ),
         ),
-        if (playback.radioSeedLabel != null)
+        // The seed line belongs to a LIVE station: while a station
+        // is only staged for preview, the queue is something else
+        // entirely and no refill is happening into it.
+        if (playback.radioSeedLabel != null &&
+            playback.stagedRadioTracks == null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
@@ -823,6 +831,10 @@ class _RadioScreenState extends State<RadioScreen> {
   Widget build(BuildContext context) {
     final state = widget.state;
     final playback = state.playback;
+    // The station waiting for preview (v5), if one was just built.
+    // While set, the station section below shows this list with a
+    // Play station button instead of the live queue.
+    final staged = playback.stagedRadioTracks;
     return _tabBody(
       state: state,
       children: [
@@ -832,7 +844,7 @@ class _RadioScreenState extends State<RadioScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Artist radio',
+                'Radio',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
@@ -896,7 +908,30 @@ class _RadioScreenState extends State<RadioScreen> {
                   'A mix of the seed artist, similar artists of the same caliber, and new up-and-coming similar artists — in roughly equal parts.',
                   style: TextStyle(color: UnboundColors.textDim),
                 ),
-                const SizedBox(height: 12),
+                // v5 (Daniel, 2026-11-29): a station is a page to
+                // look at first, not an auto-playing queue —
+                // Spotify's model. While a station is only staged,
+                // nothing is playing yet: Play station (or any song
+                // in the list) is the commit.
+                if (staged != null) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Preview — nothing is playing yet. Look it over, then tap Play station, or tap any song to start from it.',
+                    style: TextStyle(color: UnboundColors.textDim),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => state.playStagedRadio(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: UnboundColors.aqua,
+                      minimumSize: const Size(64, 48),
+                    ),
+                    icon: const Icon(Icons.play_arrow, size: 20),
+                    label: const Text('Play station'),
+                  ),
+                  const SizedBox(height: 12),
+                ] else
+                  const SizedBox(height: 12),
                 Row(
                   children: [
                     OutlinedButton.icon(
@@ -919,18 +954,26 @@ class _RadioScreenState extends State<RadioScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                ..._stationTracks(playback).map(
-                  (track) => Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: _row(
-                      state,
-                      track,
-                      playback.queue,
-                      onHideFromStation: () =>
-                          state.hideFromStation(track),
+                ...(staged ?? _stationTracks(playback))
+                    .asMap()
+                    .entries
+                    .map(
+                      (entry) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: _row(
+                          state,
+                          entry.value,
+                          staged ?? playback.queue,
+                          onHideFromStation: () =>
+                              state.hideFromStation(entry.value),
+                          onTap: staged == null
+                              ? null
+                              : () => state.playStagedRadio(
+                                    index: entry.key,
+                                  ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
               ],
             ],
           ),

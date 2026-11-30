@@ -176,7 +176,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveQueueAsPlaylist(String name) async {
     final trimmed = name.trim();
-    if (_playback.queue.isEmpty) {
+    // A previewed station saves its staged list; otherwise the
+    // live queue. (A staged list is never empty — a build that
+    // finds nothing errors out instead of staging.)
+    final tracks = _playback.stagedRadioTracks ?? _playback.queue;
+    if (tracks.isEmpty) {
       _notice = 'The queue is empty — play something first, then save it.';
       notifyListeners();
       return;
@@ -190,12 +194,12 @@ class AppState extends ChangeNotifier {
       id: '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-'
           '${DateTime.now().microsecondsSinceEpoch % 100000}',
       title: trimmed,
-      trackIds: _playback.queue.map((t) => t.id).toList(),
+      trackIds: tracks.map((t) => t.id).toList(),
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
     _playlists = [playlist, ..._playlists];
     storage.savePlaylists(_playlists);
-    _notice = 'Saved "$trimmed" with ${_playback.queue.length} songs.';
+    _notice = 'Saved "$trimmed" with ${tracks.length} songs.';
     notifyListeners();
   }
 
@@ -294,6 +298,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await handler.startRadio(artist);
+      // v5: the station is staged for preview — open the Radio tab
+      // so the listener sees the pull instead of staying put.
+      if (handler.stagedRadioTracks != null) {
+        requestTab(TabKey.radio);
+      }
     } finally {
       _radioLoading = false;
       notifyListeners();
@@ -307,11 +316,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await handler.startSongRadio(track);
+      // v5: staged for preview — open the Radio tab so the
+      // listener sees the pull before anything plays.
+      if (handler.stagedRadioTracks != null) {
+        requestTab(TabKey.radio);
+      }
     } finally {
       _radioLoading = false;
       notifyListeners();
     }
   }
+
+  /// Radio tab: "Play station" (or tapping a previewed song) —
+  /// the staged station becomes the live queue and plays.
+  Future<void> playStagedRadio({int index = 0}) =>
+      handler.playStagedRadio(index: index);
 
   /// Radio tab: "Refresh" — rebuild the current station from its
   /// own seed. A song radio re-runs from the seed song; an artist

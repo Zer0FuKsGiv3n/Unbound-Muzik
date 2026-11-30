@@ -48,6 +48,7 @@ class PlaybackUiState {
     required this.repeatOn,
     required this.radioSeedTrack,
     required this.radioSeedIsSong,
+    this.stagedRadioTracks,
     required this.errorMessage,
     required this.radioAutoPlay,
   });
@@ -70,6 +71,13 @@ class PlaybackUiState {
   /// radio"), false when it was started from an artist (Radio tab).
   /// Decides the header wording and what Refresh re-runs.
   final bool radioSeedIsSong;
+
+  /// The station waiting for preview (v5): built but not playing
+  /// yet. Null once the listener plays it or it is cleared. While
+  /// set, the Radio tab shows this list with a Play station button
+  /// instead of the live queue, and whatever is playing now is
+  /// untouched.
+  final List<Track>? stagedRadioTracks;
 
   /// The station header: "Song radio: TITLE — ARTIST" for a song
   /// radio, "Artist radio: ARTIST" for an artist radio. Null when
@@ -201,6 +209,22 @@ class UnboundAudioHandler extends BaseAudioHandler {
   // what the refill falls back to and what Refresh re-runs.
   Track? _radioSeedTrack;
   bool _radioSeedIsSong = false;
+  // The station waiting for preview (v5, Daniel 2026-11-29):
+  // built by "Go to song radio" / "Start Radio" but NOT playing
+  // yet. Spotify's model — a radio is a visible station page
+  // first, not an auto-playing queue. While this is set, the
+  // Radio tab shows this list with a Play station button, and
+  // whatever is playing now is untouched: staging never touches
+  // _queue, _currentIndex, _wantsPlaying or the player. Playing
+  // the staged station (Play station, or tapping one of its songs)
+  // clears this and hands the list to playAt as the live queue.
+  List<Track>? _stagedRadioTracks;
+
+  /// The previewed station, if one is waiting. AppState reads
+  /// this synchronously after a radio build to decide whether to
+  /// open the Radio tab — the UI-state stream may not have
+  /// delivered yet at that point, so a stream read would race.
+  List<Track>? get stagedRadioTracks => _stagedRadioTracks;
   // Tracks hidden from the current radio station (menu: "Hide from
   // this station"). A hidden track is skipped, removed from the
   // queue, and never refilled into this station — the only steering
@@ -263,6 +287,7 @@ class UnboundAudioHandler extends BaseAudioHandler {
         repeatOn: _repeatOn,
         radioSeedTrack: _radioSeedTrack,
         radioSeedIsSong: _radioSeedIsSong,
+        stagedRadioTracks: _stagedRadioTracks,
         errorMessage: _errorMessage,
         radioAutoPlay: _radioAutoPlay,
       );
@@ -704,6 +729,18 @@ class UnboundAudioHandler extends BaseAudioHandler {
   Future<void> hideFromStation(Track track) async {
     if (_radioSeedTrack == null) return;
     _radioHiddenIds.add(track.id);
+    // Hiding from a previewed station: remove it from the staged
+    // list only. The live queue is something else entirely while
+    // a preview is pending, so the live branch below must not run.
+    final staged = _stagedRadioTracks;
+    if (staged != null) {
+      final stagedIndex = staged.indexWhere((t) => t.id == track.id);
+      if (stagedIndex >= 0) {
+        _stagedRadioTracks = [...staged]..removeAt(stagedIndex);
+      }
+      _emit();
+      return;
+    }
     final index = _queue.indexWhere((t) => t.id == track.id);
     if (index < 0) {
       _emit();
@@ -847,6 +884,10 @@ class UnboundAudioHandler extends BaseAudioHandler {
   void _maybeRefill() {
     final seedTrack = _radioSeedTrack;
     if (seedTrack == null) return;
+    // A staged preview is not the live queue: the seed is set but
+    // the listener has not committed to the station yet. Refilling
+    // the live (non-radio) queue with radio tracks would be wrong.
+    if (_stagedRadioTracks != null) return;
     final seedArtist = seedTrack.artist;
     if (_queue.isEmpty || _currentIndex < 0) return;
     if (_queue.length - 1 - _currentIndex > 5) return;
@@ -1130,13 +1171,37 @@ class UnboundAudioHandler extends BaseAudioHandler {
     // A new station starts with a clean slate: nothing is hidden
     // until the listener hides it.
     _radioHiddenIds.clear();
-    await playAt(0, list: tracks, keepRadioSeed: true);
+    // v5 (Daniel, 2026-11-29): the station is STAGED for preview,
+    // not auto-played. Spotify's model — a radio is a visible
+    // station page first. The Radio tab shows this list with a
+    // Play station button; whatever is playing now keeps playing
+    // until the listener taps Play or one of the staged songs.
+    // (The old behaviour — playAt(0) here — started playback the
+    // moment the menu was tapped, with no chance to see the pull.)
+    _stagedRadioTracks = tracks;
+    _emit();
   }
 
-  /// Clear the radio seed (both the song and the kind flag).
+  /// Play the staged (previewed) station: the list becomes the
+  /// live queue and playback starts from [index]. The staged copy
+  /// is cleared first, so from here the station is live, not
+  /// previewed — refill, Refresh and the seed label all run off
+  /// the live queue from this point.
+  Future<void> playStagedRadio({int index = 0}) async {
+    final staged = _stagedRadioTracks;
+    if (staged == null || staged.isEmpty) return;
+    _stagedRadioTracks = null;
+    final i = index.clamp(0, staged.length - 1);
+    await playAt(i, list: staged, keepRadioSeed: true);
+  }
+
+  /// Clear the radio seed (both the song and the kind flag), and
+  /// any staged preview with it — a cleared station has nothing
+  /// waiting to be played.
   void _clearRadioSeed() {
     _radioSeedTrack = null;
     _radioSeedIsSong = false;
+    _stagedRadioTracks = null;
   }
 
   void clearRadioSeed() {
