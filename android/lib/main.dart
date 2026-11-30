@@ -112,7 +112,11 @@ class _HomeShellState extends State<HomeShell>
   final _sheetController = DraggableScrollableController();
   // The mini-player header is a fixed height so the sheet's minimum
   // size is exact: drag handle + PlayerBar + padding.
-  static const double _miniPlayerHeight = 84;
+  // v6 (Daniel, 2026-11-30): was 84, but the v5 build showed
+  // "BOTTOM OVERFLOWED BY 3.0 PIXELS" on his phone — the content
+  // needs 87 (handle 12 + PlayerBar padding 12 + GlassPanel
+  // padding 16 + 56px play button, plus text). 88 gives 1px room.
+  static const double _miniPlayerHeight = 88;
   bool _sheetExpanded = false;
 
   // Teleport for tab switches (Daniel, 2026-11-24, v2): four

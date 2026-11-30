@@ -23,9 +23,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../screens/screens.dart';
 import '../services/audio_handler.dart';
 import '../services/cover_art.dart';
 import '../theme/unbound_theme.dart';
+import 'teleport_transition.dart';
 import 'widgets.dart';
 
 class NowPlayingSheet extends StatelessWidget {
@@ -296,8 +298,18 @@ class NowPlayingSheet extends StatelessWidget {
                     ),
                     onDownload: () => state.downloadTrack(queueTrack),
                     onShare: () => state.shareTrack(queueTrack),
-                    onGoToSongRadio: () =>
-                        state.startSongRadio(queueTrack),
+                    onGoToSongRadio: (context) async {
+                      await state.startSongRadio(queueTrack);
+                      if (context.mounted &&
+                          state.playback.stagedRadioTracks != null) {
+                        Navigator.of(context).push(
+                          TeleportPageRoute(
+                            effect: TeleportEffectPicker.next(),
+                            builder: (_) => SongRadioScreen(state: state),
+                          ),
+                        );
+                      }
+                    },
                   );
                 },
                 childCount: playback.queue.length,

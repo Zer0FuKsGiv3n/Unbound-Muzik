@@ -273,7 +273,11 @@ class TrackRow extends StatelessWidget {
   /// radio mix: the seed artist, similar artists of the same
   /// caliber, and new up-and-coming similar artists. It sits near
   /// the bottom of the menu, where Spotify puts its radio entry.
-  final VoidCallback onGoToSongRadio;
+  /// v6 (Daniel, 2026-11-30): takes a context, like Add to
+  /// playlist — the caller stages the station, then pushes the
+  /// song radio's own page from that context. A song radio no
+  /// longer lands in the Radio tab.
+  final void Function(BuildContext context) onGoToSongRadio;
 
   /// Menu: "Hide from this station" — only for rows in a radio
   /// station list. Null everywhere else, and the item is hidden.
@@ -409,7 +413,7 @@ class TrackRow extends StatelessWidget {
                 case 'share':
                   onShare();
                 case 'songRadio':
-                  onGoToSongRadio();
+                  onGoToSongRadio(context);
                 case 'hide':
                   onHideFromStation?.call();
               }

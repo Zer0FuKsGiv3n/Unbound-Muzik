@@ -311,16 +311,15 @@ class AppState extends ChangeNotifier {
 
   /// Menu: "Go to song radio" — a station about one specific song.
   /// The seed is the song itself, not the artist's top track.
+  /// v6 (Daniel, 2026-11-30): this only stages the station. It
+  /// no longer opens the Radio tab — the caller pushes the song
+  /// radio's own page (SongRadioScreen) when staging succeeded.
+  /// Refresh calls this too, and the page is already showing then.
   Future<void> startSongRadio(Track track) async {
     _radioLoading = true;
     notifyListeners();
     try {
       await handler.startSongRadio(track);
-      // v5: staged for preview — open the Radio tab so the
-      // listener sees the pull before anything plays.
-      if (handler.stagedRadioTracks != null) {
-        requestTab(TabKey.radio);
-      }
     } finally {
       _radioLoading = false;
       notifyListeners();

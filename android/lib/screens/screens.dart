@@ -129,14 +129,14 @@ Widget _tabBody({
 }) {
   final playback = state.playback;
   return ListView(
-    // Bottom padding is the mini-player height (84) plus breathing
+    // Bottom padding is the mini-player height (88) plus breathing
     // room (24): the mini-player floats over the tab content, so
     // without it the last row in every list hides underneath the
     // player. That was one of the reasons the last build felt
     // chaotic — content kept disappearing under the player.
     // (Musify pads its content by the mini-player height for the
     // same reason.)
-    padding: const EdgeInsets.only(bottom: 108),
+    padding: const EdgeInsets.only(bottom: 112),
     children: [
       _wordmark(playback, trailing: headerTrailing),
       if (playback.errorMessage != null)
@@ -179,7 +179,22 @@ TrackRow _row(
         showAddToPlaylistDialog(context, state, track),
     onDownload: () => state.downloadTrack(track),
     onShare: () => state.shareTrack(track),
-    onGoToSongRadio: () => state.startSongRadio(track),
+    onGoToSongRadio: (context) async {
+      // v6 (Daniel, 2026-11-30): a song radio has its own page
+      // now — stage the station first, then push that page from
+      // this row's context (the menu is already closed by now).
+      // If staging failed there is nothing to show, so stay put
+      // and let the error box on this tab say why.
+      await state.startSongRadio(track);
+      if (context.mounted && state.playback.stagedRadioTracks != null) {
+        Navigator.of(context).push(
+          TeleportPageRoute(
+            effect: TeleportEffectPicker.next(),
+            builder: (_) => SongRadioScreen(state: state),
+          ),
+        );
+      }
+    },
     onHideFromStation: onHideFromStation,
   );
 }
@@ -760,8 +775,18 @@ class _QueueScreenState extends State<QueueScreen> {
                 ),
                 onDownload: () => state.downloadTrack(entry.value),
                 onShare: () => state.shareTrack(entry.value),
-                onGoToSongRadio: () =>
-                    state.startSongRadio(entry.value),
+                onGoToSongRadio: (context) async {
+                  await state.startSongRadio(entry.value);
+                  if (context.mounted &&
+                      state.playback.stagedRadioTracks != null) {
+                    Navigator.of(context).push(
+                      TeleportPageRoute(
+                        effect: TeleportEffectPicker.next(),
+                        builder: (_) => SongRadioScreen(state: state),
+                      ),
+                    );
+                  }
+                },
                 trailing: IconButton(
                   onPressed: () async {
                     await state.downloadTrack(entry.value);
@@ -830,11 +855,6 @@ class _RadioScreenState extends State<RadioScreen> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    final playback = state.playback;
-    // The station waiting for preview (v5), if one was just built.
-    // While set, the station section below shows this list with a
-    // Play station button instead of the live queue.
-    final staged = playback.stagedRadioTracks;
     return _tabBody(
       state: state,
       children: [
@@ -844,7 +864,7 @@ class _RadioScreenState extends State<RadioScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Radio',
+                'Artist radio',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
@@ -886,99 +906,179 @@ class _RadioScreenState extends State<RadioScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-              // The station page (Spotify's model, from the
-              // Musify/Spotify comparison): a radio is a visible,
-              // saveable list of songs, not an invisible queue
-              // trick. The seed, the songs coming next, a Save
-              // button, and a Refresh button. Each song's 3-dot
-              // menu has "Hide from this station" — the only
-              // steering Spotify's radio gives — and a hidden song
-              // never comes back into this station.
-              if (playback.radioSeedTrack != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  playback.radioSeedLabel ?? '',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'A mix of the seed artist, similar artists of the same caliber, and new up-and-coming similar artists — in roughly equal parts.',
-                  style: TextStyle(color: UnboundColors.textDim),
-                ),
-                // v5 (Daniel, 2026-11-29): a station is a page to
-                // look at first, not an auto-playing queue —
-                // Spotify's model. While a station is only staged,
-                // nothing is playing yet: Play station (or any song
-                // in the list) is the commit.
-                if (staged != null) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Preview — nothing is playing yet. Look it over, then tap Play station, or tap any song to start from it.',
-                    style: TextStyle(color: UnboundColors.textDim),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => state.playStagedRadio(),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: UnboundColors.aqua,
-                      minimumSize: const Size(64, 48),
-                    ),
-                    icon: const Icon(Icons.play_arrow, size: 20),
-                    label: const Text('Play station'),
-                  ),
-                  const SizedBox(height: 12),
-                ] else
-                  const SizedBox(height: 12),
-                Row(
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => state.saveQueueAsPlaylist(
-                        playback.radioSeedSaveName ?? 'Station',
-                      ),
-                      icon: const Icon(Icons.playlist_add, size: 18),
-                      label: const Text('Save station'),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: state.radioLoading
-                          ? null
-                          : state.refreshStation,
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: Text(
-                        state.radioLoading ? 'Refreshing…' : 'Refresh',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ...(staged ?? _stationTracks(playback))
-                    .asMap()
-                    .entries
-                    .map(
-                      (entry) => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: _row(
-                          state,
-                          entry.value,
-                          staged ?? playback.queue,
-                          onHideFromStation: () =>
-                              state.hideFromStation(entry.value),
-                          onTap: staged == null
-                              ? null
-                              : () => state.playStagedRadio(
-                                    index: entry.key,
-                                  ),
-                        ),
-                      ),
-                    ),
-              ],
+              // v6 (Daniel, 2026-11-30): this tab is artist radio
+              // only now. A song radio has its own page
+              // (SongRadioScreen), so this section renders only
+              // when the current station's seed is an artist.
+              _StationSection(state: state, song: false),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// One radio station, shown the same way wherever it lives — the
+/// Radio tab for an artist radio, its own page for a song radio.
+/// The station page (Spotify's model, from the Musify/Spotify
+/// comparison): a radio is a visible, saveable list of songs, not
+/// an invisible queue trick. The seed, the songs coming next, a
+/// Save button, and a Refresh button. Each song's 3-dot menu has
+/// "Hide from this station" — the only steering Spotify's radio
+/// gives — and a hidden song never comes back into this station.
+/// Renders nothing when the current station is the other kind (or
+/// when there is no station at all).
+class _StationSection extends StatelessWidget {
+  const _StationSection({required this.state, required this.song});
+
+  final AppState state;
+
+  /// True for the song-radio page, false for the artist-radio tab.
+  final bool song;
+
+  @override
+  Widget build(BuildContext context) {
+    final playback = state.playback;
+    final seed = playback.radioSeedTrack;
+    if (seed == null || playback.radioSeedIsSong != song) {
+      return const SizedBox.shrink();
+    }
+    // The station waiting for preview (v5), if one was just built.
+    // While set, the list below shows this preview with a Play
+    // station button instead of the live queue.
+    final staged = playback.stagedRadioTracks;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 4),
+        Text(
+          playback.radioSeedLabel ?? '',
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          song
+              ? 'Songs like this one — the seed song\'s own Mix, its related tracks, and similar artists, shaped into the seed artist, same-caliber, and up-and-coming thirds.'
+              : 'A mix of the seed artist, similar artists of the same caliber, and new up-and-coming similar artists — in roughly equal parts.',
+          style: const TextStyle(color: UnboundColors.textDim),
+        ),
+        // v5 (Daniel, 2026-11-29): a station is a page to
+        // look at first, not an auto-playing queue —
+        // Spotify's model. While a station is only staged,
+        // nothing is playing yet: Play station (or any song
+        // in the list) is the commit.
+        if (staged != null) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Preview — nothing is playing yet. Look it over, then tap Play station, or tap any song to start from it.',
+            style: TextStyle(color: UnboundColors.textDim),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: () => state.playStagedRadio(),
+            style: FilledButton.styleFrom(
+              backgroundColor: UnboundColors.aqua,
+              minimumSize: const Size(64, 48),
+            ),
+            icon: const Icon(Icons.play_arrow, size: 20),
+            label: const Text('Play station'),
+          ),
+          const SizedBox(height: 12),
+        ] else
+          const SizedBox(height: 12),
+        Row(
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => state.saveQueueAsPlaylist(
+                playback.radioSeedSaveName ?? 'Station',
+              ),
+              icon: const Icon(Icons.playlist_add, size: 18),
+              label: const Text('Save station'),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: state.radioLoading
+                  ? null
+                  : state.refreshStation,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: Text(
+                state.radioLoading ? 'Refreshing…' : 'Refresh',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...(staged ?? _stationTracks(playback)).asMap().entries.map(
+              (entry) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: _row(
+                  state,
+                  entry.value,
+                  staged ?? playback.queue,
+                  onHideFromStation: () =>
+                      state.hideFromStation(entry.value),
+                  onTap: staged == null
+                      ? null
+                      : () => state.playStagedRadio(
+                            index: entry.key,
+                          ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// A song radio's own page (v6, Daniel 2026-11-30): "Go to song
+/// radio" opens here instead of landing in the Radio tab. Same
+/// station section as artist radio, same preview-before-play —
+/// only the seed is a song, and this page belongs to it. Like
+/// Settings, it is a pushed page (not a tab), so it listens to
+/// the AppState itself to rebuild as the station stages, plays,
+/// or refreshes.
+class SongRadioScreen extends StatelessWidget {
+  const SongRadioScreen({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Song radio'),
+      ),
+      body: ListenableBuilder(
+        listenable: state,
+        builder: (context, _) {
+          final playback = state.playback;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              if (playback.errorMessage != null)
+                _errorBox(
+                  playback.errorMessage!,
+                  state.handler.dismissError,
+                ),
+              if (playback.radioSeedTrack != null &&
+                  playback.radioSeedIsSong)
+                _StationSection(state: state, song: true)
+              else
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No song radio open right now. Tap "Go to song radio" on any song to start one.',
+                    style: TextStyle(color: UnboundColors.textDim),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
