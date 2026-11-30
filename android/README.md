@@ -126,13 +126,15 @@ flutter build apk --debug --no-android-gradle-daemon
 The debug APK lands at
 `build/app/outputs/flutter-apk/app-debug.apk`.
 
-## Build result (2026-11-11)
+## Build result (2026-11-30, v7)
 
-- `flutter analyze`: **No issues found.**
+- `flutter analyze`: **No issues found.** (The `docs/` check script
+  used to add 9 info warnings; `analysis_options.yaml` now excludes
+  `docs/`, so analyze reports on the app code only.)
 - `flutter build apk --debug`: **✓ Built** — `app-debug.apk`,
-  153,331,794 bytes (~146 MB), package `com.unbound.music` 0.1.0,
-  verified with `aapt dump badging` (launchable MainActivity,
-  libflutter.so present).
+  156,890,215 bytes (~150 MB), package `com.unbound.music` 0.1.0.
+  The v7 build adds the YouTube playlist import (paste a link in
+  Library).
 
 Environment fixes that made the build work here (all in this repo or
 `~/workspace`, documented so they are not re-derived):
@@ -144,9 +146,12 @@ Environment fixes that made the build work here (all in this repo or
   (it did once, 2026-11-11); if Gradle downloads start failing
   with PKIX errors, compare the fingerprint with
   `/usr/local/share/ca-certificates/hatch-egress-ca.crt` and
-  re-import. The proxy password in `/root/.gradle/gradle.properties`
-  also rotates — refresh it from current `$https_proxy` before a
-  build. (Note: `/root/.gradle` is wiped on environment restart —
+  re-import. (Note: the proxy password was once thought to rotate
+  and need refreshing from current `$https_proxy` — later work found
+  the proxy ignores credentials entirely, so that was a red herring.
+  The real fixes were the no-proxy host list in
+  `/root/.gradle/gradle.properties` and removing `google()` from
+  the repo lists. `/root/.gradle` is wiped on environment restart —
   see below.)
 - **Local Maven mirror for the Flutter engine.**
   `storage.googleapis.com` stalls for Gradle's HttpClient through

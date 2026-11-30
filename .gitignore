@@ -1,0 +1,3 @@
+# Web app build/install folders — never commit these.
+node_modules/
+dist/
